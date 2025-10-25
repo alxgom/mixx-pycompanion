@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analizador Mixxx en Vivo</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            /* Restamos 40px (padding) de la altura de la ventana */
+            height: calc(100vh - 40px); 
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        h1 {
+            color: #569cd6;
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+
+        #chart-container {
+            width: 90%;
+            max-width: 1000px;
+            background-color: #252526;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            flex-grow: 1; /* Hace que el gráfico ocupe el espacio disponible */
+            display: flex; /* Permite que el SVG se expanda */
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        #status {
+            margin-top: 15px;
+            font-size: 0.9em;
+            color: #808080;
+        }
+
+        /* --- ¡NUEVO! Estilo para el Tooltip --- */
+        #tooltip {
+            position: absolute;
+            opacity: 0;
+            background-color: #3c3c3c;
+            border: 1px solid #569cd6;
+            border-radius: 5px;
+            padding: 8px 12px;
+            color: #d4d4d4;
+            font-size: 0.9em;
+            pointer-events: none; /* Importante para que el mouseover pase "a través" */
+            transition: opacity 0.2s;
+            white-space: nowrap; /* Evita que el tooltip se parta en dos líneas */
+            z-index: 10;
+        }
+
+    </style>
+</head>
+<body>
+    <h1>Analizador Mixxx en Vivo</h1>
+    <div id="chart-container">
+        <svg id="bpmChart"></svg>
+    </div>
+    <p id="status">Conectando al servidor...</p>
+
+    <!-- ¡NUEVO! Elemento DIV para el tooltip -->
+    <div id="tooltip"></div>
+
+    <script>
+        const statusEl = document.getElementById('status');
+
+        // --- Configuración del Gráfico D3 ---
+        const svg = d3.select("svg#bpmChart");
+        const chartContainer = document.getElementById('chart-container');
+        
+        // ¡NUEVO! Seleccionar el tooltip
+        const tooltip = d3.select("#tooltip");
+
+        let chart, x, y, line;
+
+        function initializeChart() {
+            // Obtener dimensiones actuales del contenedor
+            const margin = {top: 20, right: 30, bottom: 40, left: 50};
+            const width = chartContainer.clientWidth - margin.left - margin.right;
+            const height = chartContainer.clientHeight - margin.top - margin.bottom;
+            
+            svg.selectAll("*").remove(); // Limpiar SVG en reinicio
+
+            chart = svg.append("g")
+                .attr("transform", `translate(${margin.left},${margin.top})`);
+
+            // Definir escalas
+            x = d3.scaleLinear().range([0, width]);
+            y = d3.scaleLinear().range([height, 0]);
+
+            // Definir ejes
+            chart.append("g").attr("class", "x-axis").attr("transform", `translate(0,${height})`);
+            chart.append("g").attr("class", "y-axis");
+
+            // Definir generador de línea
+            // ¡CAMBIO! La data 'd' ahora es un objeto, usamos d.bpm
+            line = d3.line()
+                .x((d, i) => x(i + 1)) // Empezar en la canción 1
+                .y(d => y(d.bpm))      // Usar el valor 'bpm' del objeto
+                .curve(d3.curveMonotoneX); // Curva suave
+
+            // Añadir el path para la línea
+            chart.append("path")
+                .attr("class", "bpm-line")
+                .attr("fill", "none")
+                .attr("stroke", "#569cd6")
+                .attr("stroke-width", 2);
+        }
+
+        function drawChart(data) {
+            if (!data || data.length === 0) {
+                svg.selectAll("*").remove(); // Limpiar si no hay datos
+                return;
+            }
+            if (!chart) initializeChart(); // Asegurarse de que el gráfico esté inicializado
+
+            // Obtener dimensiones actuales
+            const margin = {top: 20, right: 30, bottom: 40, left: 50};
+            const width = chartContainer.clientWidth - margin.left - margin.right;
+            const height = chartContainer.clientHeight - margin.top - margin.bottom;
+
+            // Actualizar dominios de las escalas
+            // ¡CAMBIO! Usar d.bpm para el dominio Y
+            x.domain([1, data.length]).range([0, width]);
+            const [minBpm, maxBpm] = d3.extent(data, d => d.bpm);
+            y.domain([minBpm - 5, maxBpm + 5]).range([height, 0]); // Añadir padding al eje Y
+
+            // Actualizar ejes (con transición)
+            chart.select(".x-axis")
+                .transition().duration(300)
+                .call(d3.axisBottom(x).ticks(Math.min(data.length, 10)).tickFormat(d3.format("d"))); // Ticks enteros
+            
+            chart.select(".y-axis")
+                .transition().duration(300)
+                .call(d3.axisLeft(y));
+
+            // Actualizar línea (con transición)
+            chart.select(".bpm-line")
+                .datum(data)
+                .transition().duration(300)
+                .attr("d", line);
+
+            // --- ¡NUEVO! Puntos para Tooltips ---
+            
+            // Unir datos a los círculos
+            const dots = chart.selectAll(".dot")
+                .data(data);
+
+            // Salir (eliminar puntos viejos)
+            dots.exit().remove();
+
+            // Entrar (crear nuevos puntos)
+            dots.enter()
+                .append("circle")
+                .attr("class", "dot")
+                .attr("r", 5) // Radio del punto
+                .style("fill", "#569cd6")
+                .style("opacity", 0.7)
+                // Eventos de Tooltip
+                .on("mouseover", (event, d) => {
+                    tooltip.transition().duration(200).style("opacity", 0.9);
+                })
+                .on("mousemove", (event, d) => {
+                    // ¡CAMBIO! Mostrar artista, título y BPM
+                    tooltip.html(`<strong>${d.artist}</strong><br/>${d.title}<br/>${d.bpm.toFixed(1)} BPM`)
+                        .style("left", (event.pageX + 15) + "px") // +15px para alejarlo del cursor
+                        .style("top", (event.pageY - 28) + "px"); // -28px para ponerlo encima
+                })
+                .on("mouseout", (d) => {
+                    tooltip.transition().duration(500).style("opacity", 0);
+                })
+                // Fusionar (merge) y actualizar puntos existentes
+                .merge(dots) 
+                .transition().duration(300) // Mover puntos a su nueva posición
+                .attr("cx", (d, i) => x(i + 1))
+                .attr("cy", d => y(d.bpm));
+        }
+
+        async function fetchData() {
+            try {
+                // Evitar caché
+                const response = await fetch('/api/data?t=' + new Date().getTime());
+                if (!response.ok) {
+                    throw new Error('Error de red: ' + response.statusText);
+                }
+                
+                // ¡CAMBIO! 'data' ahora es una lista de objetos
+                const data = await response.json(); 
+
+                drawChart(data);
+
+                // Corregido el error de la 'V'
+                statusEl.textContent = 'Actualizado: ' + new Date().toLocaleTimeString() + '. ' + data.length + ' tracks en la sesión actual.';
+
+            } catch (err) {
+                console.error("Error al buscar datos:", err);
+                statusEl.textContent = "Error al conectar con el servidor. ¿Está corriendo?";
+            }
+        }
+
+        // --- Controladores de Eventos ---
+
+        // Redibujar el gráfico si la ventana cambia de tamaño
+        window.addEventListener('resize', () => {
+            initializeChart(); // Reinicia el gráfico para el nuevo tamaño
+            fetchData(); // Vuelve a dibujar con los datos actuales
+        });
+
+        initializeChart(); // Dibuja el gráfico vacío al inicio
+        setInterval(fetchData, 5000); // Actualiza cada 5 segundos
+        fetchData(); // Llama inmediatamente al cargar
+    </script>
+</body>
+</html>
+

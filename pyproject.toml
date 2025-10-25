@@ -1,0 +1,27 @@
+[project]
+name = "mixx-pycompanion"
+version = "0.1.0"
+description = "companion app to mixx for swing djs"
+authors = [
+    {name = "Alexis",email = "alexis.gomel@gmail.com"}
+]
+readme = "README.md"
+requires-python = ">=3.13"
+packages = [{include = "main.py"}]
+
+[tool.poetry.dependencies]
+
+pycparser = "^2.23"
+pyqt6 = "^6.10.0"
+flask = "^3.1.2"
+pyqt6-webengine = "^6.10.0"
+
+
+[tool.poetry.scripts]
+start = "main:main"
+
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
