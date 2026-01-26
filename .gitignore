@@ -1,0 +1,14 @@
+# User specific
+d3test/tes.py
+
+# Build artifacts
+build/
+dist/
+*.spec
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+env/
+venv/
